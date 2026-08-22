@@ -111,6 +111,11 @@ another key to get a combination instead.
 `hold down` + `release` let a key stay pressed across other steps. Everything still
 held is force-released when the script stops, so keys never stick.
 
+Editing any field applies to the selected step immediately — the row updates as
+you type, so there is no way to leave a value sitting in the editor unapplied.
+*Apply to selected* stays for when you want it explicit. Edits do not disturb a
+run already in progress: it keeps the steps it started with.
+
 ## Recording
 
 *Start recording* installs a low-level keyboard and mouse hook and records real

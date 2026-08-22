@@ -212,6 +212,7 @@ class App(tk.Tk):
         self.own_level = winutil.own_integrity_level()
         self._log_buffer: list[str] = []
         self._active_step: int | None = None
+        self._syncing = False        # True -> поля заполняем сами, это не правка шага
 
         self.title(self._window_title())
         self.minsize(920, 780)
@@ -271,9 +272,19 @@ class App(tk.Tk):
         self.var_hk = {a: tk.StringVar(value=cfg["hotkeys"].get(a, d))
                        for a, d in profiles.DEFAULT_HOTKEYS.items()}
         self.var_key.trace_add("write", lambda *_: self._update_key_preview())
+        for var in (self.var_key, self.var_action, self.var_hold, self.var_delay,
+                    self.var_repeat, self.var_comment):
+            var.trace_add("write", self._on_editor_changed)
 
     # ------------------------------------------------------------------ UI --
     def _build_ui(self) -> None:
+        self._syncing = True
+        try:
+            self._build_widgets()
+        finally:
+            self._syncing = False
+
+    def _build_widgets(self) -> None:
         self._build_menu()
         root = ttk.Frame(self, padding=8)
         root.pack(fill="both", expand=True)
@@ -683,51 +694,94 @@ class App(tk.Tk):
         except ValueError:
             return None
 
+    def _row_values(self, i: int, step: dict) -> tuple:
+        return (i + 1, keys.describe_combo(step["key"]),
+                t(f"action.{step.get('action', 'tap')}"),
+                step.get("hold_ms", 90), step.get("delay_ms", 100),
+                step.get("repeat", 1),
+                t("yes") if step.get("enabled", True) else t("no"),
+                step.get("comment", ""))
+
+    def _row_tags(self, i: int, step: dict) -> tuple:
+        tags = []
+        if not step.get("enabled", True):
+            tags.append("off")
+        if self._active_step == i:
+            tags.append("active")
+        return tuple(tags)
+
     def refresh_tree(self, select: int | None = None, active: int | None = None) -> None:
         self._active_step = active
         self.tree.delete(*self.tree.get_children())
         for i, s in enumerate(self.steps):
-            tags = []
-            if not s.get("enabled", True):
-                tags.append("off")
-            if active == i:
-                tags.append("active")
-            self.tree.insert("", "end", iid=str(i), tags=tuple(tags), values=(
-                i + 1, keys.describe_combo(s["key"]),
-                t(f"action.{s.get('action', 'tap')}"),
-                s.get("hold_ms", 40), s.get("delay_ms", 100), s.get("repeat", 1),
-                t("yes") if s.get("enabled", True) else t("no"), s.get("comment", "")))
+            self.tree.insert("", "end", iid=str(i), tags=self._row_tags(i, s),
+                             values=self._row_values(i, s))
         if select is not None and 0 <= select < len(self.steps):
             iid = str(select)
             self.tree.selection_set(iid)
             self.tree.see(iid)
+
+    def _refresh_row(self, idx: int) -> None:
+        """Обновить одну строку, не пересобирая список (иначе слетает выделение)."""
+        iid = str(idx)
+        if self.tree.exists(iid):
+            step = self.steps[idx]
+            self.tree.item(iid, values=self._row_values(idx, step),
+                           tags=self._row_tags(idx, step))
 
     def on_tree_select(self, _event=None) -> None:
         idx = self.selected_index()
         if idx is None:
             return
         s = self.steps[idx]
-        self.var_key.set(s["key"])
-        self._action_key = s.get("action", "tap")
-        self.var_action.set(t(f"action.{self._action_key}"))
-        self.var_hold.set(s.get("hold_ms", 40))
-        self.var_delay.set(s.get("delay_ms", 100))
-        self.var_repeat.set(s.get("repeat", 1))
-        self.var_comment.set(s.get("comment", ""))
+        self._syncing = True                 # заполняем поля -- это не правка шага
+        try:
+            self.var_key.set(s["key"])
+            self._action_key = s.get("action", "tap")
+            self.var_action.set(t(f"action.{self._action_key}"))
+            self.var_hold.set(s.get("hold_ms", 90))
+            self.var_delay.set(s.get("delay_ms", 100))
+            self.var_repeat.set(s.get("repeat", 1))
+            self.var_comment.set(s.get("comment", ""))
+        finally:
+            self._syncing = False
 
-    def _step_from_editor(self) -> dict | None:
+    def _on_editor_changed(self, *_args) -> None:
+        """Правка полей сразу уходит в выбранный шаг.
+
+        Раньше значения жили только в полях до нажатия «Применить», и запуск
+        работал со старым шагом -- выглядело так, будто колонка игнорируется.
+        """
+        if self._syncing:
+            return
+        idx = self.selected_index()
+        if idx is None:
+            return
+        step = self._step_from_editor(silent=True)
+        if not step:
+            return
+        step["enabled"] = self.steps[idx].get("enabled", True)
+        if step == self.steps[idx]:
+            return
+        self.steps[idx] = step
+        self._refresh_row(idx)
+
+    def _step_from_editor(self, silent: bool = False) -> dict | None:
+        """silent -- для правки на ходу: молча отдаём None, пока ввод недоделан."""
         spec = self.var_key.get().strip()
         try:
             keys.parse_combo(spec)
         except Exception as exc:
-            messagebox.showerror(t("title.key"), str(exc), parent=self)
+            if not silent:
+                messagebox.showerror(t("title.key"), str(exc), parent=self)
             return None
         try:
             hold = max(1, int(self.var_hold.get()))
             delay = max(0, int(self.var_delay.get()))
             repeat = max(1, int(self.var_repeat.get()))
         except (tk.TclError, ValueError):
-            messagebox.showerror(t("title.numbers"), t("msg.numbers"), parent=self)
+            if not silent:
+                messagebox.showerror(t("title.numbers"), t("msg.numbers"), parent=self)
             return None
         return {"key": spec, "action": self.current_action_key(), "hold_ms": hold,
                 "delay_ms": delay, "repeat": repeat, "enabled": True,
@@ -1075,6 +1129,13 @@ class App(tk.Tk):
         return cfg
 
     def _load_cfg_into_ui(self, cfg: dict) -> None:
+        self._syncing = True
+        try:
+            self._apply_cfg(cfg)
+        finally:
+            self._syncing = False
+
+    def _apply_cfg(self, cfg: dict) -> None:
         self.steps = [dict(s) for s in cfg["steps"]]
         self.var_mode.set(cfg["mode"])
         self.var_cycles.set(cfg["cycles"])

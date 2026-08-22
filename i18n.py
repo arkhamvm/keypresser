@@ -540,7 +540,8 @@ def language() -> str:
     return _current
 
 
-def t(key: str, **fmt) -> str:
+def t(key: str, /, **fmt) -> str:
+    """Ключ -- строго позиционный: иначе t("...", key=...) конфликтует с ним самим."""
     text = CATALOG.get(_current, EN).get(key) or EN.get(key) or key
     if fmt:
         try:
