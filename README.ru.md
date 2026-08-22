@@ -1,5 +1,7 @@
 # KeyPresser
 
+**[Скачать KeyPresser.exe](https://github.com/arkhamvm/keypresser/releases/latest)** — Windows, переносимый, без установки.
+
 [English documentation](README.md)
 
 Автонажиматель клавиш для окна игры: список шагов в нужной очерёдности, время

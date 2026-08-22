@@ -5,6 +5,8 @@ each key is held and how long to wait after it, loop it, and drive it all with g
 hotkeys that work while the game has focus. Records live keystrokes with their real
 timings. Windows only, Python 3 + WinAPI, **no third-party dependencies**.
 
+**[Download KeyPresser.exe](https://github.com/arkhamvm/keypresser/releases/latest)** — Windows, portable, no installation.
+
 [Русская версия документации](README.ru.md)
 
 ## Why another key presser
